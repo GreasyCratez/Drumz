@@ -1,0 +1,24 @@
+GreasyCratez Drumz: where the recordings come from
+==================================================
+
+0.dkz  Studio
+  From "DRSKit v1.0", (c) the DrumGizmo team: Lars Muldjord and Bent Bisballe Nyeng, with a drum kit by Jes Eiler (DRSDrums);
+  sfz version by kinwie. https://github.com/sfzinstruments/DrumGizmo.DRSKit
+  Licence: Creative Commons Attribution 4.0 International (CC BY 4.0), https://creativecommons.org/licenses/by/4.0/
+  Changed by GreasyCratez: hits selected, microphones mixed to three layers (close, overheads, room), trimmed, equalised, levels
+  matched, packed. The rimshot is a loud snare with the rim's own click added, the soft snare is made from quiet snare hits.
+  This file, 0.dkz, stays under CC BY 4.0. The authors do not endorse Drumz; please do not write to them about it.
+
+1.dkz  Big Rock
+3.dkz  Brushes
+  From "Big Rusty Drums" by Karoryfer Samples. https://github.com/sfzinstruments/karoryfer.big-rusty-drums
+  Licence: CC0 1.0 (public domain). Selected, mixed, trimmed, equalised, levelled; the room layer is synthetic.
+
+2.dkz  Jazz
+  From "Virtuosity Drums" by Versilian Studios and Karoryfer Samples, played by Austin McMahon, recorded at Virtuosity Musical
+  Instruments, Boston. https://github.com/sfzinstruments/virtuosity_drums
+  Licence: CC0 1.0 (public domain). Selected, mixed, trimmed, equalised, levelled, left and right turned round to the drummer's side;
+  the mid tom is the high tom tuned down.
+
+Thank you to everyone who recorded and shared these.
+Everything else in Drumz: MIT, Copyright (c) 2026 GreasyCratez.

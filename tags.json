@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "id": "drumz",
+  "kind": "instrument",
+  "style": "sampler-rompler",
+  "family": "Synth",
+  "tags": [
+    "drums",
+    "sampler",
+    "percussion"
+  ],
+  "clap": [
+    "instrument",
+    "drum-machine",
+    "sampler",
+    "stereo"
+  ],
+  "vst3": "Instrument|Drum"
+}
