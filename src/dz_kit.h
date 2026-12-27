@@ -4,11 +4,13 @@
 // The file (written by tools/make_kits.py): "DKZ1", the number of hits; per hit its sound, its level (dB against the hardest snare)
 // and three layers: close microphone (mono), overheads and room (stereo): frames, channels, gain, where and how long. Then the data:
 // every channel packed without loss in blocks of 256 (the best of four fixed predictors, Rice codes); right is stored as right
-// minus left. Reading happens on the worker thread only; the sound thread sees finished kits.
+// minus left. Reading happens on the worker thread only; the sound thread sees finished kits. A kit is eight parts, and each part may
+// come from another file.
 #pragma once
 #include "dz_dsp.h"
 #include "dz_params.h"
 
+#include <array>
 #include <atomic>
 #include <cstdio>
 #include <memory>
@@ -22,12 +24,28 @@ constexpr int LAYERS = 3;                         // close, overheads, room
 struct Layer { const int16_t* l = nullptr; const int16_t* r = nullptr; int frames = 0; float gain = 0; };
 struct Hit { int art = 0; float level = 0; int length = 0; Layer layer[LAYERS]; };
 
+// what can come from another kit; the rims and the side stick are a part of their own, the soft snare goes with the snare
+constexpr int partOf[ARTS] = { PT_KICK, PT_SNARE, PT_RIM, PT_RIM, PT_SNARE, PT_TOMS, PT_TOMS, PT_TOMS, PT_HAT, PT_HAT, PT_HAT, PT_HAT, PT_CRASH, PT_CRASH, PT_RIDE, PT_RIDE, PT_CHINA };
+
+// one part of one kit file. A part that stays when another one is swapped is shared by the old and the new kit, not read again.
+// Only the worker thread makes, shares and frees these.
+struct Block {
+    int from = -1;                                // the kit file it came from
+    std::vector<Hit> hits;
+    std::unique_ptr<int16_t[]> memory;
+};
+using Blocks = std::array<std::shared_ptr<Block>, PARTS>;
+using Choice = std::array<int, PARTS>;            // which kit each part comes from
+
+inline int keyOf(const Choice& c) { int k = 0; for (int i = 0; i < PARTS; ++i) k |= c[(size_t)i] << (2 * i); return k; }
+static_assert(kKits <= 4 && PARTS <= 15, "a key has two bits a part");
+
 struct Kit {
-    int number = -1;
+    int key = -1;                                 // keyOf what it is made of
     std::vector<Hit> hits;                        // sorted by sound, then from soft to hard
     int first[ARTS] = {}, count[ARTS] = {};
     float top[ARTS] = {};                         // the level of each sound's hardest hit
-    std::unique_ptr<int16_t[]> memory;
+    Blocks blocks;                                // where the recordings are
     std::atomic<int> users{0};                    // voices still playing from it
 };
 
@@ -71,69 +89,94 @@ inline bool unpackChannel(const uint8_t* in, size_t bytes, int frames, const int
     return true;
 }
 
-// nullptr when the file is missing or damaged, or when there is no memory for it
-inline Kit* loadKit(const std::string& path, int number, const std::atomic<bool>& stop)
+// Reads the parts of `mask` (a bit a part) from kit file `from`. False when the file is missing or damaged, there is no memory, or
+// `stop` is set; `out` is then not to be used.
+inline bool loadBlocks(const std::string& path, int from, unsigned mask, const std::atomic<bool>& stop, Blocks& out)
 {
     std::unique_ptr<FILE, int (*)(FILE*)> f(std::fopen(path.c_str(), "rb"), std::fclose);
-    if (!f) return nullptr;
+    if (!f) return false;
     char magic[4];
     uint32_t n = 0;
-    if (std::fread(magic, 1, 4, f.get()) != 4 || std::memcmp(magic, "DKZ1", 4) != 0 || std::fread(&n, 4, 1, f.get()) != 1 || n < 1 || n > 2000) return nullptr;
+    if (std::fread(magic, 1, 4, f.get()) != 4 || std::memcmp(magic, "DKZ1", 4) != 0 || std::fread(&n, 4, 1, f.get()) != 1 || n < 1 || n > 2000) return false;
     struct Row { uint32_t frames, channels; float gain; uint32_t at, bytes; };
     std::vector<Row> rows((size_t)n * LAYERS);
-    std::unique_ptr<Kit> kit(new (std::nothrow) Kit);
-    if (!kit) return nullptr;
-    kit->number = number;
-    kit->hits.resize(n);
-    uint64_t total = 0;
+    std::vector<Hit> hits(n);
+    uint64_t total = 0, size[PARTS] = {};
     uint32_t largest = 0;
     for (uint32_t i = 0; i < n; ++i)
     {
         uint32_t art = 0;
         float level = 0;
-        if (std::fread(&art, 4, 1, f.get()) != 1 || std::fread(&level, 4, 1, f.get()) != 1 || art >= (uint32_t)ARTS || !std::isfinite(level)) return nullptr;
-        kit->hits[i].art = (int)art;
-        kit->hits[i].level = level;
+        if (std::fread(&art, 4, 1, f.get()) != 1 || std::fread(&level, 4, 1, f.get()) != 1 || art >= (uint32_t)ARTS || !std::isfinite(level)) return false;
+        hits[i].art = (int)art;
+        hits[i].level = level;
         for (int k = 0; k < LAYERS; ++k)
         {
             Row& r = rows[i * LAYERS + (size_t)k];
-            if (std::fread(&r, sizeof r, 1, f.get()) != 1 || r.channels > 2 || r.frames > 2000000u || r.bytes > 20000000u || !std::isfinite(r.gain)) return nullptr;
+            if (std::fread(&r, sizeof r, 1, f.get()) != 1 || r.channels > 2 || r.frames > 2000000u || r.bytes > 20000000u || !std::isfinite(r.gain)) return false;
             total += (uint64_t)r.frames * r.channels;
+            size[partOf[art]] += (uint64_t)r.frames * r.channels;
             largest = std::max(largest, r.bytes);
         }
     }
-    if (total > 120000000u) return nullptr;
+    if (total > 120000000u) return false;
     const long data = std::ftell(f.get());
-    kit->memory.reset(new (std::nothrow) int16_t[(size_t)total + 8]);
     std::unique_ptr<uint8_t[]> packed(new (std::nothrow) uint8_t[(size_t)largest + 16]);
-    if (!kit->memory || !packed) return nullptr;
-    int16_t* to = kit->memory.get();
+    if (!packed) return false;
+    int16_t* to[PARTS] = {};
+    for (int p = 0; p < PARTS; ++p)
+    {
+        if (!(mask >> p & 1u)) continue;
+        out[(size_t)p] = std::make_shared<Block>();
+        Block& b = *out[(size_t)p];
+        b.from = from;
+        b.memory.reset(new (std::nothrow) int16_t[(size_t)size[p] + 8]);
+        if (!b.memory) return false;
+        to[p] = b.memory.get();
+    }
     for (uint32_t i = 0; i < n; ++i)
+    {
+        const int p = partOf[hits[i].art];
+        if (!(mask >> p & 1u)) continue;
         for (int k = 0; k < LAYERS; ++k)
         {
             const Row& r = rows[i * LAYERS + (size_t)k];
-            if (stop.load(std::memory_order_relaxed)) return nullptr;
+            if (stop.load(std::memory_order_relaxed)) return false;
             if (r.frames == 0 || r.channels == 0) continue;
-            if (std::fseek(f.get(), data + (long)r.at, SEEK_SET) != 0 || std::fread(packed.get(), 1, r.bytes, f.get()) != r.bytes) return nullptr;
+            if (std::fseek(f.get(), data + (long)r.at, SEEK_SET) != 0 || std::fread(packed.get(), 1, r.bytes, f.get()) != r.bytes) return false;
             std::memset(packed.get() + r.bytes, 0, 16);
             // two channels lie one behind the other, with the length of the first in front
-            Layer& L = kit->hits[i].layer[k];
+            Layer& L = hits[i].layer[k];
             if (r.channels == 2)
             {
                 uint32_t first = 0;
                 std::memcpy(&first, packed.get(), 4);
-                if (first + 4u > r.bytes) return nullptr;
-                if (!unpackChannel(packed.get() + 4, first, (int)r.frames, nullptr, to)
-                    || !unpackChannel(packed.get() + 4 + first, r.bytes - 4 - first, (int)r.frames, to, to + r.frames)) return nullptr;
+                if (first + 4u > r.bytes) return false;
+                if (!unpackChannel(packed.get() + 4, first, (int)r.frames, nullptr, to[p])
+                    || !unpackChannel(packed.get() + 4 + first, r.bytes - 4 - first, (int)r.frames, to[p], to[p] + r.frames)) return false;
             }
-            else if (!unpackChannel(packed.get(), r.bytes, (int)r.frames, nullptr, to)) return nullptr;
-            L.l = to;
-            L.r = r.channels == 2 ? to + r.frames : to;
+            else if (!unpackChannel(packed.get(), r.bytes, (int)r.frames, nullptr, to[p])) return false;
+            L.l = to[p];
+            L.r = r.channels == 2 ? to[p] + r.frames : to[p];
             L.frames = (int)r.frames;
             L.gain = r.gain;
-            to += (size_t)r.frames * r.channels;
-            kit->hits[i].length = std::max(kit->hits[i].length, L.frames);
+            to[p] += (size_t)r.frames * r.channels;
+            hits[i].length = std::max(hits[i].length, L.frames);
         }
+        out[(size_t)p]->hits.push_back(hits[i]);
+    }
+    return true;
+}
+
+// a playable kit of eight blocks (none of them empty pointers)
+inline Kit* makeKit(const Blocks& blocks)
+{
+    std::unique_ptr<Kit> kit(new (std::nothrow) Kit);
+    if (!kit) return nullptr;
+    Choice c{};
+    for (size_t p = 0; p < PARTS; ++p) { c[p] = blocks[p]->from; kit->hits.insert(kit->hits.end(), blocks[p]->hits.begin(), blocks[p]->hits.end()); }
+    kit->key = keyOf(c);
+    kit->blocks = blocks;
     std::stable_sort(kit->hits.begin(), kit->hits.end(), [](const Hit& a, const Hit& b) { return a.art != b.art ? a.art < b.art : a.level < b.level; });
     for (int a = 0; a < ARTS; ++a)
     {
@@ -142,6 +185,20 @@ inline Kit* loadKit(const std::string& path, int number, const std::atomic<bool>
         if (kit->count[a]) kit->top[a] = kit->hits[(size_t)(kit->first[a] + kit->count[a] - 1)].level;
     }
     return kit.release();
+}
+
+// `have` turned into what `want` asks for, reading only the parts that differ. False: `have` is as it was.
+inline bool swapBlocks(const std::string& folder, const Choice& want, const std::atomic<bool>& stop, Blocks& have)
+{
+    Blocks next = have;
+    for (int k = 0; k < kKits; ++k)
+    {
+        unsigned mask = 0;
+        for (int p = 0; p < PARTS; ++p) if (want[(size_t)p] == k && (!have[(size_t)p] || have[(size_t)p]->from != k)) mask |= 1u << p;
+        if (mask && !loadBlocks(folder + "/Content/Kits/" + std::to_string(k) + ".dkz", k, mask, stop, next)) return false;
+    }
+    have = next;
+    return true;
 }
 
 }  // namespace dz

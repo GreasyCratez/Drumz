@@ -8,7 +8,8 @@ in). This script needs only Pillow + NumPy and writes skins/ (TUI.json, Q-Links.
   knobs      the plate holds the knob; one film strip holds its engraved pointer (copied from the handbook's
              shared/knob_indent_line.py into tools/)
   read-outs  the plate holds the dark glass; the live value is a warm white Label on it
-  the kit    PLAY: one film strip of the four kits, its frame chosen by the Kit parameter; over it a strip a piece with its struck
+  the kit    PLAY: one film strip of the four kits, its frame chosen by the Kit parameter; over it a strip for every drum that can come
+             from another kit, its frame chosen by that drum's From parameter; over those a strip a piece with its struck
              pictures, driven by a lamp the engine sets
   fingers    one XYPad a piece (tools/tiles.py). X and Y go back to 0 when the finger lifts (ResetOnGestureEnd)
   ?          a switch that lives in the skin only (a Local handle): shows what each spot plays
@@ -28,7 +29,7 @@ sdk = Path(os.getenv("MPC_SDK", here.parents[2]))
 sys.path.insert(0, str(sdk / "tools"))
 from gen_ui import (  # noqa: E402
     Obj, obj, entry, component_definition as comp, action,
-    knob_filmstrip_data, overlay_component, knob_overlay_data, dump_json,
+    knob_filmstrip_data, overlay_component, knob_overlay_data, dump_json, button_data, hit_button, HIT_IMAGE,
 )
 import art, gc_mark, panel, stage, tiles  # noqa: E402,F401  # gc_mark prints the Greasy.wtf mark via panel_paint.py
 import panel_geom as G  # noqa: E402
@@ -176,6 +177,15 @@ def the_kit():
     asset("kit.png", lambda: Image.open(CHASSIS / "kit.png").convert("RGB"))
     kids.append(entry("the kit", "Image", film("kit.png", n), whole, "No", "Show", "Always", remap=[("Data", handle(ID["kit"]))]))
     fg.paste(frame_of("kit.png", n, norm(ID["kit"])), (0, 0))
+    # a drum from another kit wears that kit's finish: nothing at As Kit, else the drum itself over the picture
+    where = json.loads((CHASSIS / "swaps.json").read_text(encoding="utf-8"))
+    for part, _, _, pieces in panel.PARTS:
+        for name in pieces:
+            x, y, w, h = where[name]
+            file, source = asset("swap_%s.png" % name, lambda: Image.open(CHASSIS / ("swap_%s.png" % name)).convert("RGBA")), ID["from" + part]
+            assert assets[file].size == (w, h * len(panel.FROM))
+            kids.append(entry("swapped " + name, "Image", film(file, len(panel.FROM)), rect(x, y, w, h), "No", "Hide", "Always", remap=[("Data", handle(source))]))
+            fg.alpha_composite(frame_of(file, len(panel.FROM), norm(source)), (x, y))
     where = json.loads((CHASSIS / "hits.json").read_text(encoding="utf-8"))
     for name in reversed(stage.FRONT):                               # the lower ones first
         x, y, w, h = where[name]
@@ -243,8 +253,40 @@ def finish(name, groups, boxes):
     im.convert("RGB").save(args.preview / ("%d-%s (Q-Link frames).png" % (num + 1, name)))
 
 
+def lit_tile():
+    """The tile that waits for its pad: a red frame and a red wash."""
+    (x0, y0, x1, y1), _ = G.tiles()[0]
+    im = Image.new("RGBA", (x1 - x0, y1 - y0))
+    ImageDraw.Draw(im).rounded_rectangle((1, 1, x1 - x0 - 2, y1 - y0 - 2), 10, fill=G.ACCENT + (60,), outline=G.ACCENT + (255,), width=6)
+    return im
+
+
+def the_pads():
+    asset(HIT_IMAGE, lambda: Image.new("RGBA", (8, 8)))
+    asset("tile_on.png", lit_tile)
+    learn = ID["learn"]
+    count = len(panel.params[learn][7])
+    for n, (box, glass) in enumerate(G.tiles()):
+        x0, y0, x1, y1 = box
+        name = panel.params[ID["pad%d" % n]][1] if n < 17 else "Reset All"
+        remap = [("Data", handle(learn))]
+        kids.append(entry("lit " + name, "Button", button_data("tile_on.png", HIT_IMAGE, n + 1, count), rect(x0, y0, x1 - x0, y1 - y0),
+                          "No", "Show", "Always", remap))
+        if n < 17:
+            i = ID["pad%d" % n]
+            gx0, gy0, gx1, gy1 = glass
+            kids.append(entry(name, "Label", value_label(WARM, 34, "horizontallyCentred"), rect(gx0 + 4, gy0, gx1 - gx0 - 8, gy1 - gy0),
+                              "No", "Show", "Always", remap=[("Data", handle(i))]))
+            note = panel.FIRST_NOTE[n] - 36
+            live_text(gx0, gy0, gx1 - gx0, gy1 - gy0, "%s%02d" % ("AB"[note // 16], note % 16 + 1), 34, WARM, True)
+        kids.append(hit_button("tap " + name, n + 1, count, rect(x0, y0, x1 - x0, y1 - y0), remap))
+        touch.append((len(tabs), name, x0, y0, x1 - x0, y1 - y0))
+
+
 def build_page(name):
     begin(name)
+    if name == "PADS":
+        the_pads()
     if name == "PLAY":
         the_kit()
     groups, boxes = [], []
@@ -266,8 +308,15 @@ im.paste(Image.open(args.preview / "1-PLAY.png"))
 im.alpha_composite(assets["zones.png"], (0, 0))
 im.alpha_composite(assets["help_on.png"], G.HELP[:2])
 im.convert("RGB").save(args.preview / "1-PLAY (zones).png")
-for f in args.preview.glob("7-*.png"):
-    f.unlink()
+# and one with a mixed kit
+SHOW.update({ID["from" + p]: k / 4.0 for p, k in (("kick", 2), ("snare", 3), ("toms", 4), ("hat", 4), ("crash", 2), ("ride", 3), ("china", 4))})
+keep = (bg, fg, kids, touch, tabs)
+bg, fg, kids, touch, tabs = Image.open(CHASSIS / G.plate("PLAY")).convert("RGBA"), Image.new("RGBA", (G.W, G.H)), [], [], []
+the_kit()
+bg.alpha_composite(fg)
+bg.convert("RGB").save(args.preview / "1-PLAY (mixed kit).png")
+bg, fg, kids, touch, tabs = keep
+SHOW.clear()
 art.tile_art().save(args.params.parent / "tile_art.png")
 
 # The 16 knobs in the MPC's Program mode: PLAY's column as it stands, then levels, microphones and punch.
@@ -282,7 +331,7 @@ for a in range(len(touch)):
             sys.exit("touch areas overlap on page %d: %s / %s" % (ta + 1, na, nb))
 placed = {n for _, n, *_ in touch}
 assert all("play " + n in placed for n in stage.ORDER)
-missing = [p[1] for p in panel.params[:panel.SOUND] if p[1] not in placed]
+missing = [p[1] for p in panel.params[:panel.SOUND] + panel.params[panel.MORE:] if p[1] not in placed and p[0] != "learn"]
 assert not missing, "not on any page: %s" % missing
 assert len(tabs) == len(panel.TABS)
 

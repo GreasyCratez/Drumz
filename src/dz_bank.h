@@ -33,5 +33,13 @@ static const BankProgram factoryBank[] = {
     {"From The Front Row", 8, {{kkit, 0}, {kview, 1}, {kroom, 58}, {kclose, 62}, {krev, 20}, {krsize, 62}, {ksquash, 18}, {kvolume, 3.5f}}},
     {"One Speaker", 11, {{kkit, 1}, {kwidth, 0}, {klcut, 130}, {khcut, 5200}, {ktape, 40}, {kdrive, 52}, {ksquash, 70}, {kmid, 4}, {kroom, 45}, {krev, 0}, {kvolume, 4.9f}}},
     {"Little Toms", 9, {{kkit, 0}, {ktune, 5}, {kdamp, 28}, {kpunch, 8}, {kroom, 20}, {ksquash, 38}, {krev, 8}, {krsize, 20}, {kvolume, 0.6f}}},
+    {"Basement Soul", 22, {{kkit, 0}, {kfromsnare, 3}, {kfromrim, 3}, {kfromhat, 3}, {kdamp, 36}, {ktuns, 2}, {kdamk, 20}, {kclose, 86}, {kover, 52}, {kroom, 18}, {ktape, 46}, {khcut, 6800}, {kwow, 8}, {ksquash, 48}, {kbass, 1.5f}, {kmid, 2}, {kwidth, 28}, {krev, 17}, {krsize, 30}, {krdamp, 55}, {krpre, 24}, {kvolume, 1.1f}}},
+    {"Motor Town Stomp", 23, {{kkit, 0}, {kfromsnare, 2}, {kfromtoms, 3}, {kdamp, 30}, {ktuns, 1.5f}, {kweight, 20}, {kcrack, 16}, {kclick, 10}, {kclose, 88}, {kover, 50}, {kroom, 24}, {kdrive, 26}, {ktape, 38}, {khcut, 7600}, {kwow, 6}, {ksquash, 58}, {kmid, 2.5f}, {kwidth, 22}, {krev, 20}, {krsize, 36}, {krdamp, 50}, {krpre, 30}, {kvolume, 1.4f}}},
+    {"Sunday Soul", 19, {{kkit, 2}, {kfromkick, 1}, {kdamp, 26}, {kdamk, 28}, {kclose, 78}, {kover, 64}, {kroom, 20}, {ktape, 32}, {khcut, 8200}, {kwow, 8}, {ksquash, 34}, {kbass, 1}, {kmid, 1}, {kwidth, 40}, {krev, 14}, {krsize, 28}, {krpre, 18}, {klates, 9}, {kvolume, 1.8f}}},
+    {"Blue Hour Trio", 13, {{kkit, 2}, {kfromride, 4}, {ktune, 1.5f}, {ktunk, 2}, {kclose, 48}, {kover, 94}, {kroom, 40}, {ksquash, 4}, {krev, 13}, {krsize, 42}, {kdyn, 108}, {ktreble, 0.5f}, {kvolume, 4.3f}}},
+    {"Dance Hall Swing", 14, {{kkit, 2}, {kfromkick, 2}, {kfromcrash, 2}, {kfromchina, 2}, {ktuns, 1}, {klevk, -1.5f}, {kclose, 58}, {kover, 84}, {kroom, 64}, {ksquash, 16}, {krev, 20}, {krsize, 64}, {krpre, 22}, {kvolume, 2.7f}}},
+    {"Sticks And Brushes", 11, {{kkit, 2}, {kfromsnare, 4}, {kfromtoms, 4}, {ktune, 1}, {kclose, 62}, {kover, 80}, {kroom, 34}, {ksquash, 10}, {krev, 14}, {krsize, 46}, {kvolume, 3.1f}}},
+    {"Behind The Beat", 16, {{kkit, 2}, {kfromkick, 1}, {klates, 22}, {klateh, 8}, {kdrunk, 8}, {kdamp, 24}, {ktape, 50}, {khcut, 6200}, {kwow, 14}, {ksquash, 46}, {kdrive, 14}, {kroom, 26}, {kwidth, 60}, {krev, 4}, {kweight, 24}, {kvolume, 1.2f}}},
+    {"Last Call", 17, {{kkit, 0}, {kfromsnare, 3}, {kfromhat, 4}, {kdrunk, 46}, {ksway, 38}, {klates, 12}, {ktape, 58}, {khcut, 5600}, {kwow, 38}, {khiss, 12}, {kdamp, 22}, {ksquash, 44}, {kroom, 36}, {krev, 8}, {kwidth, 70}, {ktune, -1}, {kvolume, 1.5f}}},
 };
 }

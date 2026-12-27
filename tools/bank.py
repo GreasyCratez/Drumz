@@ -63,18 +63,37 @@ PROGRAMS = [
     prog("From The Front Row", S, view="Audience", room=58, close=62, rev=20, rsize=62, squash=18),
     prog("One Speaker", B, width=0, lcut=130, hcut=5200, tape=40, drive=52, squash=70, mid=4, room=45, rev=0),
     prog("Little Toms", S, tune=5, damp=28, punch=8, room=20, squash=38, rev=8, rsize=20),
+    # ==== 0.2.0. Everything above is as 0.1.0 had it, levels too: people's projects hold these by number. New ones go to the end. ====
+    # ---- a small basement studio in the sixties: dead drums, a dry close snare, hardly any top, an echo chamber, all in the middle ----
+    prog("Basement Soul", S, fromsnare=J, fromrim=J, fromhat=J, damp=36, tuns=2, damk=20, close=86, over=52, room=18, tape=46, hcut=6800, wow=8, squash=48,
+         bass=1.5, mid=2, width=28, rev=17, rsize=30, rdamp=55, rpre=24),
+    prog("Motor Town Stomp", S, fromsnare=B, fromtoms=J, damp=30, tuns=1.5, weight=20, crack=16, click=10, close=88, over=50, room=24, drive=26, tape=38, hcut=7600, wow=6,
+         squash=58, mid=2.5, width=22, rev=20, rsize=36, rdamp=50, rpre=30),
+    prog("Sunday Soul", J, fromkick=S, damp=26, damk=28, close=78, over=64, room=20, tape=32, hcut=8200, wow=8, squash=34, bass=1, mid=1, width=40, rev=14, rsize=28, rpre=18,
+         lates=9),
+    # ---- jazz ----
+    prog("Blue Hour Trio", J, fromride=R, tune=1.5, tunk=2, close=48, over=94, room=40, squash=4, rev=13, rsize=42, dyn=108, treble=0.5),
+    prog("Dance Hall Swing", J, fromkick=B, fromcrash=B, fromchina=B, tuns=1, levk=-1.5, close=58, over=84, room=64, squash=16, rev=20, rsize=64, rpre=22),
+    prog("Sticks And Brushes", J, fromsnare=R, fromtoms=R, tune=1, close=62, over=80, room=34, squash=10, rev=14, rsize=46),
+    # ---- the drummer comes late ----
+    prog("Behind The Beat", J, fromkick=S, lates=22, lateh=8, drunk=8, damp=24, tape=50, hcut=6200, wow=14, squash=46, drive=14, room=26, width=60, rev=4, weight=24),
+    prog("Last Call", S, fromsnare=J, fromhat=R, drunk=46, sway=38, lates=12, tape=58, hcut=5600, wow=38, hiss=12, damp=22, squash=44, room=36, rev=8, width=70, tune=-1),
 ]
+OLD = 28                # the programs of 0.1.0
 
 
 def main():
     levels_file = root / "tools/bank_levels.json"
     levels = json.loads(levels_file.read_text()) if levels_file.exists() else {}
+    frozen = {n for n, _ in PROGRAMS[:OLD]}
     if "--level" in sys.argv:
         for line in [l for f in sorted((root / "build").glob("levels[0-3].txt")) for l in f.read_text().splitlines()]:
             parts = line.split("\t")
             if len(parts) < 5 or parts[0] != "LEVEL":
                 continue
             name, rms, hot = parts[1], float(parts[2]), float(parts[3])
+            if name in frozen:
+                continue
             got = levels.setdefault(name, {})
             vol = got.get("volume", BASE_DB)
             need, room = TARGET_DB - rms, 20 * math.log10(HOT_MAX / max(hot, 1e-6))

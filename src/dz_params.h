@@ -2,8 +2,11 @@
 #pragma once
 #include "mpc_plugin.h"
 namespace dz {
-enum Param { kvolume, kkit, ktune, kdamp, kroom, klevk, ktunk, kdamk, kpank, klevs, ktuns, kdams, kpans, klevh, ktunh, kdamh, kpanh, kleva, ktuna, kdama, kpana, klevb, ktunb, kdamb, kpanb, klevc, ktunc, kdamc, kpanc, klevx, ktunx, kdamx, kpanx, klevr, ktunr, kdamr, kpanr, kclose, kover, krlen, kclick, kweight, kcrack, kbody, krev, krsize, krdamp, krpre, kpunch, ksustain, ksquash, kdrive, kbass, kmid, ktreble, klcut, ktape, kwow, khiss, khcut, kwidth, ktlevel, ktedge, kckick, kview, kdyn, kcurve, khuman, khard, khopen, khchoke, kgrab, kmap, kxhat, kyhat, kxsnare, kysnare, kxkick, kykick, kxtomhi, kytomhi, kxtommid, kytommid, kxtomlow, kytomlow, kxcrashl, kycrashl, kxcrashr, kycrashr, kxride, kyride, kxchina, kychina, kxpedal, kypedal, klhat, klsnare, klkick, kltomhi, kltommid, kltomlow, klcrashl, klcrashr, klride, klchina, klpedal, Count };
+enum Param { kvolume, kkit, ktune, kdamp, kroom, klevk, ktunk, kdamk, kpank, klevs, ktuns, kdams, kpans, klevh, ktunh, kdamh, kpanh, kleva, ktuna, kdama, kpana, klevb, ktunb, kdamb, kpanb, klevc, ktunc, kdamc, kpanc, klevx, ktunx, kdamx, kpanx, klevr, ktunr, kdamr, kpanr, kclose, kover, krlen, kclick, kweight, kcrack, kbody, krev, krsize, krdamp, krpre, kpunch, ksustain, ksquash, kdrive, kbass, kmid, ktreble, klcut, ktape, kwow, khiss, khcut, kwidth, ktlevel, ktedge, kckick, kview, kdyn, kcurve, khuman, khard, khopen, khchoke, kgrab, kmap, kxhat, kyhat, kxsnare, kysnare, kxkick, kykick, kxtomhi, kytomhi, kxtommid, kytommid, kxtomlow, kytomlow, kxcrashl, kycrashl, kxcrashr, kycrashr, kxride, kyride, kxchina, kychina, kxpedal, kypedal, klhat, klsnare, klkick, kltomhi, kltommid, kltomlow, klcrashl, klcrashr, klride, klchina, klpedal, kfromkick, kfromsnare, kfromrim, kfromtoms, kfromhat, kfromcrash, kfromride, kfromchina, klatek, klates, klateh, klatet, klatex, klater, kdrunk, ksway, klearn, kpad0, kpad1, kpad2, kpad3, kpad4, kpad5, kpad6, kpad7, kpad8, kpad9, kpad10, kpad11, kpad12, kpad13, kpad14, kpad15, kpad16, Count };
 constexpr int kSound = kxhat, kKits = 4, kLamps = 9;
+constexpr int kMore = kfromkick;      // what 0.1.0 did not have starts here
+enum Part { PT_KICK, PT_SNARE, PT_RIM, PT_TOMS, PT_HAT, PT_CRASH, PT_RIDE, PT_CHINA, PARTS };
+enum Lane { LN_KICK, LN_SNARE, LN_HAT, LN_TOMS, LN_CRASH, LN_RIDE, LANES };
 enum Art { KICK, SNARE, RIMSHOT, STICK, GHOST, TOM_HI, TOM_MID, TOM_LOW, HAT_SHUT, HAT_HALF, HAT_OPEN, HAT_FOOT, CRASH_L, CRASH_R, RIDE, BELL, CHINA, ARTS };
 enum Group { GK, GS, GH, GA, GB, GC, GX, GR, GROUPS };
 enum Piece { P_HAT, P_SNARE, P_KICK, P_TOMHI, P_TOMMID, P_TOMLOW, P_CRASHL, P_CRASHR, P_RIDE, P_CHINA, P_PEDAL, PIECES };
@@ -130,8 +133,42 @@ inline mpc::Param descriptor(int i) {
     case 103: return mpc::intParam("lride","Lamp ride",0,8,0,"");
     case 104: return mpc::intParam("lchina","Lamp china",0,8,0,"");
     case 105: return mpc::intParam("lpedal","Lamp pedal",0,8,0,"");
+    case 106: return mpc::choiceParam("fromkick","Kick From",{"As Kit","Studio","Big Rock","Jazz","Brushes"},0);
+    case 107: return mpc::choiceParam("fromsnare","Snare From",{"As Kit","Studio","Big Rock","Jazz","Brushes"},0);
+    case 108: return mpc::choiceParam("fromrim","Rim From",{"As Kit","Studio","Big Rock","Jazz","Brushes"},0);
+    case 109: return mpc::choiceParam("fromtoms","Toms From",{"As Kit","Studio","Big Rock","Jazz","Brushes"},0);
+    case 110: return mpc::choiceParam("fromhat","Hat From",{"As Kit","Studio","Big Rock","Jazz","Brushes"},0);
+    case 111: return mpc::choiceParam("fromcrash","Crashes From",{"As Kit","Studio","Big Rock","Jazz","Brushes"},0);
+    case 112: return mpc::choiceParam("fromride","Ride From",{"As Kit","Studio","Big Rock","Jazz","Brushes"},0);
+    case 113: return mpc::choiceParam("fromchina","China From",{"As Kit","Studio","Big Rock","Jazz","Brushes"},0);
+    case 114: return mpc::floatParam("latek","Kick Late",0,120,0,"",0);
+    case 115: return mpc::floatParam("lates","Snare Late",0,120,0,"",0);
+    case 116: return mpc::floatParam("lateh","Hat Late",0,120,0,"",0);
+    case 117: return mpc::floatParam("latet","Toms Late",0,120,0,"",0);
+    case 118: return mpc::floatParam("latex","Crash Late",0,120,0,"",0);
+    case 119: return mpc::floatParam("later","Ride Late",0,120,0,"",0);
+    case 120: return mpc::floatParam("drunk","Drunk",0,100,0,"",0);
+    case 121: return mpc::floatParam("sway","Sway",0,100,0,"",0);
+    case 122: return mpc::choiceParam("learn","Learn",{"Off","Kick","Snare","Rimshot","Side Stick","Soft Snare","High Tom","Mid Tom","Floor Tom","Hat Closed","Hat Half","Hat Open","Hat Pedal","Left Crash","Right Crash","Ride","Ride Bell","China","Reset All"},0);
+    case 123: return mpc::intParam("pad0","Pad Kick",0,128,36,"");
+    case 124: return mpc::intParam("pad1","Pad Snare",0,128,38,"");
+    case 125: return mpc::intParam("pad2","Pad Rimshot",0,128,40,"");
+    case 126: return mpc::intParam("pad3","Pad Side Stick",0,128,37,"");
+    case 127: return mpc::intParam("pad4","Pad Soft Snare",0,128,39,"");
+    case 128: return mpc::intParam("pad5","Pad High Tom",0,128,48,"");
+    case 129: return mpc::intParam("pad6","Pad Mid Tom",0,128,45,"");
+    case 130: return mpc::intParam("pad7","Pad Floor Tom",0,128,41,"");
+    case 131: return mpc::intParam("pad8","Pad Hat Closed",0,128,42,"");
+    case 132: return mpc::intParam("pad9","Pad Hat Half",0,128,54,"");
+    case 133: return mpc::intParam("pad10","Pad Hat Open",0,128,46,"");
+    case 134: return mpc::intParam("pad11","Pad Hat Pedal",0,128,44,"");
+    case 135: return mpc::intParam("pad12","Pad Left Crash",0,128,49,"");
+    case 136: return mpc::intParam("pad13","Pad Right Crash",0,128,55,"");
+    case 137: return mpc::intParam("pad14","Pad Ride",0,128,51,"");
+    case 138: return mpc::intParam("pad15","Pad Ride Bell",0,128,53,"");
+    case 139: return mpc::intParam("pad16","Pad China",0,128,52,"");
     default: return {};
     }
 }
-constexpr const char* unitOf[] = {"dB","","st","%","%","dB","st","%","","dB","st","%","","dB","st","%","","dB","st","%","","dB","st","%","","dB","st","%","","dB","st","%","","dB","st","%","","%","%","%","","","","","%","%","%","ms","","","%","%","dB","dB","dB","Hz","%","%","%","Hz","%","%","%","","","%","","%","","%","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","",""};
+constexpr const char* unitOf[] = {"dB","","st","%","%","dB","st","%","","dB","st","%","","dB","st","%","","dB","st","%","","dB","st","%","","dB","st","%","","dB","st","%","","dB","st","%","","%","%","%","","","","","%","%","%","ms","","","%","%","dB","dB","dB","Hz","%","%","%","Hz","%","%","%","","","%","","%","","%","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","ms","ms","ms","ms","ms","ms","%","%","","","","","","","","","","","","","","","","","",""};
 }

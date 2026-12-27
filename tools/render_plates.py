@@ -286,6 +286,9 @@ def render_page(page_name, target=None):
         p = G.parts(cell)
         knob(*p["knob"])
         window(p["window"])
+    if page_name == "PADS":
+        for _, glass_at in G.tiles()[:17]:
+            window(glass_at)
     lights()
     camera(scene, G.W / G.PPU)
     (OUT / "pointer.json").write_text(json.dumps(dict(

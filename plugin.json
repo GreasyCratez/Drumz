@@ -2,7 +2,7 @@
   "name": "Drumz",
   "manufacturer": "GreasyCratez",
   "author": "GreasyCratez",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "sdk-version": "1.2",
   "format": "vst2",
   "kind": "instrument",
@@ -12,7 +12,7 @@
   "category": "Drums",
   "file32": "VST/drumz-arm32.so",
   "file64": "VST/drumz-arm64.so",
-  "description": "Four real drum kits, recorded hit by hit: a studio kit, a big rock kit, a jazz kit and a kit played with brushes. The whole kit stands on the screen: tap a drum, its rim, a cymbal or its bell, softer near the edge. Close, overhead and room microphones each have their own level, and every drum its own tuning and damping.",
+  "description": "Four real drum kits, recorded hit by hit: a studio kit, a big rock kit, a jazz kit and a kit played with brushes. The whole kit stands on the screen: tap a drum, its rim, a cymbal or its bell, softer near the edge. Close, overhead and room microphones each have their own level, and every drum its own tuning and damping. Swap any drum for the one of another kit, and let the hits come late, from laid back to drunk.",
   "url": "https://greasy.wtf/cratez",
   "license": "MIT"
 }

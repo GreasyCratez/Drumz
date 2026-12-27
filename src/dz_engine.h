@@ -3,13 +3,15 @@
 //
 // A hit has a sound (Art) and a strength. The strength becomes a loudness; of the recordings closest to that loudness one is picked,
 // never the one just heard, and turned to exactly that loudness. It plays three layers together: close microphone, overheads, room.
+// A hit can also be told to come late (strike): it then waits in a short list until its moment. Never early: nobody knows the future.
 // No allocation, locks or files here.
 #pragma once
 #include "dz_kit.h"
 
 namespace dz {
 
-constexpr int VOICES = 40;
+constexpr int VOICES = 40, LATER = 64;
+constexpr int laneOf[ARTS] = { LN_KICK, LN_SNARE, LN_SNARE, LN_SNARE, LN_SNARE, LN_TOMS, LN_TOMS, LN_TOMS, LN_HAT, LN_HAT, LN_HAT, LN_HAT, LN_CRASH, LN_CRASH, LN_RIDE, LN_RIDE, LN_CRASH };
 constexpr int groupOf[ARTS] = { GK, GS, GS, GS, GS, GA, GB, GC, GH, GH, GH, GH, GX, GX, GR, GR, GX };
 constexpr int pieceOf[ARTS] = { P_KICK, P_SNARE, P_SNARE, P_SNARE, P_SNARE, P_TOMHI, P_TOMMID, P_TOMLOW, P_HAT, P_HAT, P_HAT, P_PEDAL, P_CRASHL, P_CRASHR, P_RIDE, P_RIDE, P_CHINA };
 constexpr int together[ARTS] = { 2, 4, 3, 3, 4, 3, 3, 3, 3, 3, 2, 2, 3, 3, 4, 3, 3 };                    // how many of one sound may overlap
@@ -23,6 +25,7 @@ struct Set {                                      // the knobs, once a block
     float dyn = 1, human = 0.3f, hard = 0, sr = 44100;
     bool audience = false, choke = true;
     float kickEq[2] = {}, snareEq[2] = {};        // click, weight; crack, body: decibels
+    float late[LANES] = {}, drunk = 0, sway = 0;  // samples; 0..1
 };
 
 struct Voice {
@@ -50,9 +53,16 @@ struct Engine {
     Biquad eq[2][2];
     float eqSeen[2][2] = { { 99, 99 }, { 99, 99 } }, eqNow[2][2] = {};
     int sounding = 0;
+    // hits on their way
+    struct Later { int art; float vel; int64_t at; } later[LATER];
+    int waiting = 0;
+    int64_t now = 0, lastAt[LANES] = {};
+    Rng tipsy;                                    // a chance of its own: `rng` must give 0.1.0's projects what it always gave them
 
     void reset()
     {
+        waiting = 0; now = 0;
+        for (auto& a : lastAt) a = 0;
         for (auto& v : voice) drop(v);
         for (int a = 0; a < ARTS; ++a) last[a] = before[a] = -1;
         for (auto& e : eq) for (auto& b : e) b.clear();
@@ -65,6 +75,43 @@ struct Engine {
     {
         if (v.hit && v.kit) v.kit->users.fetch_sub(1, std::memory_order_acq_rel);
         v.hit = nullptr; v.kit = nullptr;
+    }
+
+    // ---- late hits -----------------------------------------------------------------------------------------------------------
+    float drift(int lane) const                   // 0..1, slowly: about eight seconds there and back, every limb a little on its own
+    {
+        const float t = (float)std::fmod((double)now / set.sr, 1000.0);
+        return 0.5f - 0.32f * std::cos(2 * kPi * 0.12f * t) - 0.18f * std::cos(2 * kPi * 0.31f * t + 0.9f * (float)lane);
+    }
+    void strike(int art, float vel)               // what a pad or a finger asks for: now, or a little later
+    {
+        const int lane = laneOf[art];
+        float wait = set.late[lane];
+        if (set.drunk > 0) { const float u = tipsy.uni(); wait += set.drunk * 0.085f * set.sr * u * std::sqrt(u); }      // mostly a little, now and then a lot
+        if (set.sway > 0) wait += set.sway * 0.060f * set.sr * drift(lane);
+        // the same limb never overtakes itself: an open hat and the closed one after it stay in that order
+        const int64_t at = std::max(now + (int64_t)wait, lastAt[lane]);
+        if (at <= now || waiting >= LATER) { play(art, vel); return; }
+        lastAt[lane] = at;
+        later[waiting++] = { art, vel, at };
+    }
+    void arrive()                                 // plays what is due, the earliest first
+    {
+        while (waiting > 0)
+        {
+            int k = 0;
+            for (int i = 1; i < waiting; ++i) if (later[i].at < later[k].at) k = i;
+            if (later[k].at > now) return;
+            const Later h = later[k];
+            for (int i = k + 1; i < waiting; ++i) later[i - 1] = later[i];
+            --waiting;
+            play(h.art, h.vel);
+        }
+    }
+    int until(int n) const                        // at most n samples: up to the next one that is due
+    {
+        for (int i = 0; i < waiting; ++i) if (later[i].at - now < n) n = std::max(1, (int)(later[i].at - now));
+        return n;
     }
 
     // ---- a hit ---------------------------------------------------------------------------------------------------------------
@@ -191,6 +238,7 @@ struct Engine {
         std::memset(bus, 0, sizeof bus);
         float mono[TICK] = {}, none[TICK] = {};
         sounding = 0;
+        now += n;
         const float natural = 44100.0f / set.sr, dt = (float)n / set.sr;
         for (auto& v : voice)
         {

@@ -5,11 +5,12 @@ column of each parameter, and src/dz_params.h for the engine. tools/make_skin.py
 """
 import json, pathlib
 
-VERSION = "0.1.0"
+VERSION = "0.2.0"
 UID = "Drmz"
 DESCRIPTION = ("Four real drum kits, recorded hit by hit: a studio kit, a big rock kit, a jazz kit and a kit played with "
                "brushes. The whole kit stands on the screen: tap a drum, its rim, a cymbal or its bell, softer near the edge. "
-               "Close, overhead and room microphones each have their own level, and every drum its own tuning and damping.")
+               "Close, overhead and room microphones each have their own level, and every drum its own tuning and damping. Swap any "
+               "drum for the one of another kit, and let the hits come late, from laid back to drunk.")
 root = pathlib.Path(__file__).resolve().parents[1]
 
 KITS = ["Studio", "Big Rock", "Jazz", "Brushes"]
@@ -143,13 +144,50 @@ for _s in PIECES:
 for _s in PIECES:
     add("l" + _s, "Lamp " + _s, 0, 0, LAMPS - 1, "", "int")
 
+# Added in 0.2.0, after everything 0.1.0 had: projects hold parameters by number, so nothing above may move or change, and the
+# value each of these starts with must sound exactly like 0.1.0.
+_more = len(params)
+FROM = ["As Kit"] + KITS                             # As Kit: whatever Kit on PLAY says
+# the parts that can come from another kit: id, name, the engine's Part, the pieces whose picture changes with it
+PARTS = [("kick", "Kick", "KICK", ["kick"]), ("snare", "Snare", "SNARE", ["snare"]), ("rim", "Rim", "RIM", []),
+         ("toms", "Toms", "TOMS", ["tomhi", "tommid", "tomlow"]), ("hat", "Hat", "HAT", ["hat"]), ("crash", "Crashes", "CRASH", ["crashl", "crashr"]),
+         ("ride", "Ride", "RIDE", ["ride"]), ("china", "China", "CHINA", ["china"])]
+page("BUILD")
+for _c, _g in (("SWAP DRUMS", PARTS[:4]), ("SWAP CYMBALS", PARTS[4:])):
+    col(_c)
+    for _i, _n, _, _ in _g:
+        choice("from" + _i, _n + " From", FROM, 0)
+LANES = [("k", "Kick"), ("s", "Snare"), ("h", "Hat"), ("t", "Toms"), ("x", "Crash"), ("r", "Ride")]
+col("LATE")
+for _i, _n in LANES[:4]:
+    add("late" + _i, _n + " Late", 0, 0, 120, "ms")
+col("LATE + DRUNK")
+for _i, _n in LANES[4:]:
+    add("late" + _i, _n + " Late", 0, 0, 120, "ms")
+add("drunk", "Drunk", 0)                             # every hit late by its own chance
+add("sway", "Sway", 0)                               # the whole drummer drifts behind the beat and comes back
+
+# Remap (the PADS page), after everything before it. "learn": 0 nothing, 1..17 waiting for a pad for that sound, 18 reset all.
+# "pad..": only shows which pad plays a sound; the map itself is in the plugin's state (and pads.dat beside the plugin).
+ART_NAMES = ["Kick", "Snare", "Rimshot", "Side Stick", "Soft Snare", "High Tom", "Mid Tom", "Floor Tom", "Hat Closed", "Hat Half",
+             "Hat Open", "Hat Pedal", "Left Crash", "Right Crash", "Ride", "Ride Bell", "China"]
+FIRST_NOTE = [36, 38, 40, 37, 39, 48, 45, 41, 42, 54, 46, 44, 49, 55, 51, 53, 52]      # where the Standard order has each
+NO_PAD = 128
+page("PADS")
+col("PADS")
+choice("learn", "Learn", ["Off"] + ART_NAMES + ["Reset All"], 0)
+for _k, _n in enumerate(ART_NAMES):
+    add("pad" + str(_k), "Pad " + _n, FIRST_NOTE[_k], 0, NO_PAD, "", "int")
+
 ID = {p[0]: i for i, p in enumerate(params)}
 assert len(ID) == len(params) and len({p[1] for p in params}) == len(params)
 for _cols in pages.values():
     for _, s in _cols:
         s[:] = [ID[x[1]] if isinstance(x, tuple) else x for x in s]
 SOUND = ID["x" + PIECES[0]]
-TABS = [("PLAY", 0, 0), ("DRUMS", 1, 0), ("TOMS", 1, 1), ("MICS", 2, 0), ("TONE", 3, 0), ("FEEL", 4, 0)]
+MORE = _more                                         # the first parameter 0.1.0 did not have
+assert (SOUND, MORE) == (73, 106)
+TABS = [("PLAY", 0, 0), ("DRUMS", 1, 0), ("TOMS", 1, 1), ("MICS", 2, 0), ("TONE", 3, 0), ("FEEL", 4, 0), ("BUILD", 5, 0), ("PADS", 4, 1)]
 
 
 def generate():
@@ -167,6 +205,9 @@ def generate():
     src = ["// Written by tools/panel.py: do not edit. The order and the ids are permanent.", "#pragma once",
            '#include "mpc_plugin.h"', "namespace dz {", "enum Param { " + ", ".join("k" + a[0] for a in params) + ", Count };",
            "constexpr int kSound = k%s, kKits = %d, kLamps = %d;" % (params[SOUND][0], len(KITS), LAMPS),
+           "constexpr int kMore = k%s;      // what 0.1.0 did not have starts here" % params[MORE][0],
+           "enum Part { " + ", ".join("PT_" + p[2] for p in PARTS) + ", PARTS };",
+           "enum Lane { " + ", ".join("LN_" + n.upper() for _, n in LANES) + ", LANES };",
            "enum Art { " + ", ".join(ARTS) + ", ARTS };",
            "enum Group { " + ", ".join("G" + g[0].upper() for g in GROUPS) + ", GROUPS };",
            "enum Piece { " + ", ".join("P_" + n.upper() for n in PIECES) + ", PIECES };",
@@ -184,7 +225,7 @@ def generate():
         src.append('    case %d: return mpc::%sParam("%s","%s",%s);' % (i, k, id, name, a))
     (root / "src/dz_params.h").write_text("\n".join(src + ["    default: return {};", "    }", "}",
         "constexpr const char* unitOf[] = {" + ",".join('"%s"' % p[5] for p in params) + "};", "}"]) + "\n", newline="\n")
-    print("panel: %d parameters (%d sound), %d pages" % (len(params), SOUND, len(TABS)))
+    print("panel: %d parameters (%d sound), %d pages" % (len(params), SOUND + len(params) - MORE, len(TABS)))
 
 
 if __name__ == "__main__":

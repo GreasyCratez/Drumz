@@ -4,7 +4,7 @@
 
 Order: parameter contract -> programs (one levelling step from the last probe) -> engine probe -> native build
 (params.json) -> skin over the baked plates -> logo check -> tile and icon -> native + arm32 + arm64 + validator ->
-host_sim -> preset report -> previews -> zip. The plates in tools/chassis/ are baked art (tools/render_plates.py, Blender);
+old projects (tests/compat.py) -> host_sim -> preset report -> previews -> zip. The plates in tools/chassis/ are baked art (tools/render_plates.py, Blender);
 this never runs Blender. Needs SDK 1.2, Pillow, NumPy and Zig (the SDK's own).
 """
 import json
@@ -57,6 +57,7 @@ def main():
                 "--accent", "#96181e", "--font", "tools/fonts/TitilliumWeb-Black.ttf", "--name", "DRUMZ", "--preview", "build/grid.png")
 
     run(py, sdk / "tools/build.py", root, log="sdk.log")
+    run(py, "tests/compat.py", log="compat.log")                    # projects of 0.1.0 open unchanged
     run(sim, dll, "test", "--wav", "build/test.wav", log="host.log")
     if report.exists():
         run(report, dll, log="preset.log")

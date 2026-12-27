@@ -4,9 +4,14 @@
     chassis/hit_<piece>.png   a film strip a piece: nothing, then for each kit its two struck pictures; only the piece itself
     chassis/hits.json         where each of those lies on the kit
 
-    python tools/cut_kit.py
+    chassis/swap_<piece>.png  a film strip a piece that can come from another kit: nothing (as the kit), then the piece in each kit's finish
+    chassis/swaps.json        where each of those lies
+
+    python tools/cut_kit.py            all of it
+    python tools/cut_kit.py --swaps    only the last two, from chassis/kit.png and build/kit/mask_<piece>.png (render_kit.py --masks)
 """
 import json
+import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -67,8 +72,32 @@ def cut(name, rest):
     return name, (x0, y0, w, h), float((frames[0][..., 3] > 128).sum())
 
 
+def swaps():
+    """Every kit stands in the same place, so a drum of another kit is that kit's picture where the drum is seen."""
+    strip = Image.open(OUT / "kit.png").convert("RGB")
+    n, where, total = len(panel.KITS), {}, 0
+    for name in [q for p in panel.PARTS for q in p[3]]:
+        a = np.asarray(Image.open(SRC / ("mask_%s.png" % name)).convert("L"))
+        ys, xs = np.nonzero((a > 4).any(1))[0], np.nonzero((a > 4).any(0))[0]
+        x0, x1, y0, y1 = int(xs[0]), int(xs[-1]) + 1, int(ys[0]), int(ys[-1]) + 1
+        w, h = x1 - x0, y1 - y0
+        out = np.zeros((h * (1 + n), w, 4), np.uint8)
+        for k in range(n):
+            rgb = np.asarray(strip.crop((x0, k * stage.H + y0, x1, k * stage.H + y1)))
+            out[h * (k + 1):h * (k + 2)] = np.dstack([rgb, a[y0:y1, x0:x1]])
+        out[out[..., 3] == 0] = 0
+        Image.fromarray(out, "RGBA").save(OUT / ("swap_%s.png" % name), optimize=True)
+        where[name] = (x0, y0, w, h)
+        total += out.size
+        print("  %-7s %s" % (name, where[name]))
+    (OUT / "swaps.json").write_text(json.dumps(where, indent=1) + "\n", newline="\n")
+    print("swaps unpack to %.1f MB" % (total / 1e6))
+
+
 if __name__ == "__main__":
     OUT.mkdir(exist_ok=True)
+    if "--swaps" in sys.argv:
+        sys.exit(swaps())
     rest = [shoulder(Image.open(SRC / ("k%d_rest.png" % k))) for k in range(len(panel.KITS))]
     strip = Image.new("RGB", (stage.W, stage.H * len(rest)))
     for k, im in enumerate(rest):
@@ -81,4 +110,5 @@ if __name__ == "__main__":
             total += box[2] * box[3] * 4 * panel.LAMPS
             print("  %-7s %s  %d pixels change" % (name, box, n))
     (OUT / "hits.json").write_text(json.dumps(where, indent=1) + "\n", newline="\n")
+    swaps()
     print("hits unpack to %.1f MB, the kits to %.1f MB" % (total / 1e6, stage.W * stage.H * 4 * len(rest) / 1e6))

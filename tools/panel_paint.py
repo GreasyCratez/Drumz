@@ -133,6 +133,14 @@ def paint(page, ground):
         scale(d, p["knob"][0], p["knob"][1], par[3] == -par[4], steps)
         w = text(d, p["name"][0], p["name"][1], name, 22, G.INK, "mm" if p["centre"] else "lm", 0.9)
         assert w <= (cell[2] - cell[0] - 8 if p["centre"] else cell[2] - 1 - p["name"][0]), "name too wide: " + name
+    if page == "PADS":
+        for n, (box, _) in enumerate(G.tiles()):
+            x0, y0, x1, y1 = box
+            d.rounded_rectangle([x0 * S, y0 * S, x1 * S, y1 * S], radius=9 * S, outline=G.SOFT, width=int(1.6 * S))
+            name = panel.ART_NAMES[n].upper() if n < 17 else "RESET ALL"
+            assert text(d, (x0 + x1) / 2, y0 + 46, name, 28, G.INK if n < 17 else G.TAB, "mm", 0.8) < x1 - x0 - 10
+            if n == 17:
+                text(d, (x0 + x1) / 2, y0 + 126, "back to stock", 24, G.SOFT, "mm", 0.4, "medium")
     for box, title, x, y, room, paragraphs in G.notes(page):
         frame(d, box, title, G.TAB)
         for n, para in enumerate(paragraphs):

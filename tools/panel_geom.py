@@ -81,6 +81,8 @@ SUBTITLE = {
     "MICS": "where the microphones stand",
     "TONE": "punch, colour and tape",
     "FEEL": "how it answers your hands",
+    "BUILD": "your own kit, and a drummer who comes late",
+    "PADS": "tap a drum, then hit the pad you want for it",
 }
 NOTES = {
     "MICS": [(3, "THE PADS", ["Bottom row: kick, side stick, snare, soft snare.",
@@ -96,7 +98,10 @@ NOTE_SIZE, NOTE_PITCH, NOTE_GAP = 23, 30, 17
 PREFIX = ("Kick ", "Snare ", "Hat ", "High Tom ", "Mid Tom ", "Floor Tom ", "Crash ", "Ride ", "Reverb ")
 NAMES = {"tune": "TUNE", "ckick": "CRASH + KICK", "close": "CLOSE", "rlen": "ROOM LENGTH", "click": "KICK CLICK", "weight": "KICK WEIGHT",
          "crack": "SNARE CRACK", "body": "SNARE BODY", "grab": "PRESS MUTE", "hopen": "PEDAL", "hchoke": "CHOKE", "rev": "AMOUNT",
-         "tedge": "EDGE SOFTER", "view": "HEARD FROM"}
+         "tedge": "EDGE SOFTER", "view": "HEARD FROM",
+         "fromkick": "KICK", "fromsnare": "SNARE", "fromrim": "RIM + STICK", "fromtoms": "TOMS", "fromhat": "HI-HAT", "fromcrash": "CRASHES",
+         "fromride": "RIDE", "fromchina": "CHINA", "latek": "KICK", "lates": "SNARE", "lateh": "HI-HAT", "latet": "TOMS", "latex": "CRASHES",
+         "later": "RIDE", "drunk": "DRUNK", "sway": "SWAY"}
 OWN = {"Tape": "AMOUNT", "Punch": "PUNCH"}
 
 
@@ -117,9 +122,18 @@ def columns(page):
     """[(caption, frame rectangle, [(parameter index, cell rectangle)])] for a page's Q-Link columns."""
     x0, w, gap = columns_x(page)
     out = []
-    for c, (caption, ids) in enumerate(panel.pages[page]):
+    for c, (caption, ids) in enumerate([] if page == "PADS" else panel.pages[page]):      # PADS: tiles(), no knobs
         x = x0 + (w + gap) * c
         out.append((caption, (x, COL_TOP, x + w, COL_BOT), [(i, cell_rect(page, c, r)) for r, i in enumerate(ids)]))
+    return out
+
+
+def tiles():
+    """PADS: six across, three down; a tile a sound and the last one Reset All. [(tile rectangle, glass rectangle)]"""
+    out = []
+    for n in range(18):
+        x, y = 44 + 199 * (n % 6), 72 + 182 * (n // 6)
+        out.append(((x, y, x + 193, y + 176), (x + 12, y + 92, x + 181, y + 160)))
     return out
 
 

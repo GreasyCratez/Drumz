@@ -25,7 +25,7 @@ run() {                    # probe, folder tag, parts...: five at a time (each h
   local exe=$1 tag=$2; shift 2
   printf '%s\n' "$@" | xargs -P 5 -I{} bash -c "./build/linux/$exe {} > build/linux/${tag}_{}.log 2>&1 || { echo FAILED {}; tail -20 build/linux/${tag}_{}.log; exit 1; }"
 }
-run probe_asan asan ${PARTS:-kits touch pads stress sounds0 sounds3 knobs0 knobs1 knobs2 knobs3 bank0 bank1 bank2 bank3}
+run probe_asan asan ${PARTS:-kits swap late touch pads stress sounds0 sounds3 knobs0 knobs1 knobs2 knobs3 bank0 bank1 bank2 bank3}
 echo "== threads (TSan): kits swapped while playing"
 g++ -std=c++17 -O1 -g -fsanitize=thread -I"$SDK/framework" -Isrc tests/probe.cpp -o build/linux/probe_tsan
 run probe_tsan tsan stress

@@ -1,6 +1,8 @@
 """Drumz's four drum sets, rendered in Blender 5.x (Cycles) from the drummer's stool.
 
     blender -b -P tools/render_kit.py -- --kit 0 [--kit 1 ...] [--pose rest] [--pose snare1 ...] [--draft]
+    blender -b -P tools/render_kit.py -- --masks        only where each piece is visible: build/kit/mask_<piece>.png (one kit is enough:
+                                                        the four stand in the same places)
 
 Writes build/kit/k<kit>_<pose>.png. Poses: rest, and for every piece <piece>1 (just struck) and <piece>2 (settling). Without
 --pose all of them. tools/cut_kit.py turns the pictures into tools/chassis/. The normal build never runs Blender.
@@ -445,6 +447,51 @@ def pose(heads, moving, which):
             p.matrix_world = move @ m
 
 
+def masks():
+    """white where the coloured parts of a piece are seen, black for everything else and what stands in front of them"""
+    scene, _, _ = build(1)
+    white, dark = bpy.data.materials.new("White"), bpy.data.materials.new("Dark")
+    for m, v in ((white, 1.0), (dark, 0.0)):
+        m.use_nodes = True
+        nt = m.node_tree
+        nt.nodes.clear()
+        e, o = nt.nodes.new("ShaderNodeEmission"), nt.nodes.new("ShaderNodeOutputMaterial")
+        e.inputs["Color"].default_value = (v, v, v, 1)
+        nt.links.new(e.outputs[0], o.inputs["Surface"])
+    whose, now = {}, None
+    for o in scene.collection.objects:                       # in the order build() made them: a drum's own parts follow its shell
+        name = o.name.split(".")[0]
+        if name.startswith("Shell "):
+            now = name[6:]
+        elif name.startswith("Cymbal "):
+            now = None
+        if o.type != "MESH":
+            continue
+        if name.startswith(("Shell ", "Head ", "Hoop ", "Cymbal ")):
+            whose[o] = name.split()[-1]
+        elif name in ("Dot", "Lug", "Rod", "Rod head"):
+            whose[o] = now
+        elif name in ("Kick hoop", "Claw", "Mark"):
+            whose[o] = "kick"
+        elif name in ("Hat top", "Hat bottom"):
+            whose[o] = "hat"
+    scene.cycles.samples, scene.cycles.use_denoising, scene.cycles.max_bounces = 64, False, 0
+    scene.view_settings.view_transform = "Raw"
+    scene.world.node_tree.nodes["Background"].inputs[1].default_value = 0.0
+    for o in scene.collection.objects:
+        if o.type == "LIGHT":
+            o.hide_render = True
+    for piece in [n for n in S.ORDER if n != "pedal"]:
+        for o in scene.collection.objects:
+            if o.type == "MESH":
+                o.data.materials[0] = white if whose.get(o) == piece else dark
+        scene.render.filepath = str(OUT / ("mask_%s.png" % piece))
+        bpy.ops.render.render(write_still=True)
+
+
+if "--masks" in ARGS:
+    masks()
+    KITS = []
 for kit in KITS:
     scene, heads, moving = build(kit)
     for q in POSES:

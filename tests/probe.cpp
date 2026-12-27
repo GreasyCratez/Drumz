@@ -1,4 +1,4 @@
-// Drumz probe: runs the real plugin class with no host.   build/probe [kits|sounds0..3|spectra0..3|touch|pads|knobs0..3|bank0..3|stress|speed] [--wav]
+// Drumz probe: runs the real plugin class with no host.   build/probe [kits|swap|late|sounds0..3|spectra0..3|touch|pads|knobs0..3|bank0..3|stress|speed] [--wav]
 // kits: every kit file unpacks, how long that takes.  sounds: every sound of a kit: louder when hit harder, no two hits alike, peaks,
 // the hi-hat on the left.  spectra: octave bands.  touch: the map against tools/stage.py's own answers (build/touch.txt), taps, lifts, two hands, a brush stirring.
 // pads: the note maps, choking, grabbing, the pedal.  knobs: every knob does something.  bank: every program audible, bounded and ends;
@@ -37,7 +37,7 @@ static void block(int n, std::initializer_list<E> events = {}) {
 static void run(double seconds) { for (int s = 0; s < int(seconds * rate); s += 128) block(128); }
 static void setp(int id, float v) { plugin->set(id, v); }
 static bool waitKit() {
-    const int want = plugin->getInt(kkit);
+    const int want = plugin->kitWanted();
     for (int i = 0; i < 1500; i++) { block(64); if (plugin->kitLoaded() == want) return true; std::this_thread::sleep_for(std::chrono::milliseconds(4)); }
     return false;
 }
@@ -45,7 +45,7 @@ static void fresh(int program) {
     if (!plugin) { plugin = new Drumz(); plugin->setFolder("."); plugin->startWorker(); }
     plugin->prepare(rate, 512);
     for (int j = kSound; j < Count; j++) setp(j, plugin->param(j).def);
-    plugin->setProgram(program);
+    plugin->choose(program);
     plugin->reset();
     check(waitKit(), "the kit arrives");
     plugin->reset(); block(64);
@@ -55,6 +55,7 @@ static void fresh(int program) {
 static void bare(int kit) {
     fresh(0);
     for (int j = 0; j < kSound; j++) setp(j, plugin->param(j).def);
+    for (int j = kMore; j < Count; j++) setp(j, plugin->param(j).def);
     for (int k : {khuman, ksquash, krev}) setp(k, 0);
     setp(kdyn, 100); setp(kkit, float(kit));
     check(waitKit(), "the kit arrives");
@@ -86,11 +87,15 @@ static void wav(const char* path) {
     std::fclose(f);
 }
 
+static Choice all(int k) { Choice c; c.fill(k); return c; }
+static Kit* loadKit(const std::string& folder, const Choice& c, const std::atomic<bool>& stop) { Blocks b; return swapBlocks(folder, c, stop, b) ? makeKit(b) : nullptr; }
+static double megabytes(const Kit& kit) { size_t n = 0; for (auto& h : kit.hits) for (auto& y : h.layer) n += size_t(y.frames) * (y.l == y.r ? 1 : 2); return double(n) * 2 / 1e6; }
+
 static void kits() {
     std::atomic<bool> no{false};
     for (int k = 0; k < kKits; k++) {
         auto a = Clock::now();
-        std::unique_ptr<Kit> kit(loadKit("Content/Kits/" + std::to_string(k) + ".dkz", k, no));
+        std::unique_ptr<Kit> kit(loadKit(".", all(k), no));
         const double s = std::chrono::duration<double>(Clock::now() - a).count();
         check(kit != nullptr, "kit file " + std::to_string(k));
         if (!kit) continue;
@@ -100,8 +105,94 @@ static void kits() {
         std::printf("kit %d: %zu hits, %.1f MB, unpacked in %.2f s (%.1f ns a sample), loudest number %d\n", k, kit->hits.size(), n * 2 / 1e6, s, s * 1e9 / n, loudest);
         check(loudest >= 29000 && loudest <= 30001, "unpacked numbers reach exactly what was packed");
     }
-    std::unique_ptr<Kit> none(loadKit("Content/Kits/9.dkz", 9, no));
+    std::unique_ptr<Kit> none(loadKit("nowhere", all(0), no));
     check(!none, "a missing file is not a kit");
+}
+
+// parts of several kits in one: each sound comes from the kit it was asked from, what stays is not read again
+static void swap() {
+    std::atomic<bool> no{false};
+    std::unique_ptr<Kit> pure[kKits];
+    for (int k = 0; k < kKits; k++) { pure[k].reset(loadKit(".", all(k), no)); check(pure[k] != nullptr, "kit"); if (!pure[k]) return; }
+    auto same = [&](const Kit& a, const Kit& b, int art) {
+        if (a.count[art] != b.count[art] || a.top[art] != b.top[art]) return false;
+        for (int i = 0; i < a.count[art]; i++) {
+            const Hit &x = a.hits[size_t(a.first[art] + i)], &y = b.hits[size_t(b.first[art] + i)];
+            if (x.level != y.level || x.length != y.length) return false;
+            for (int l = 0; l < LAYERS; l++) if (x.layer[l].frames != y.layer[l].frames || x.layer[l].gain != y.layer[l].gain || (x.layer[l].frames && (std::memcmp(x.layer[l].l, y.layer[l].l, size_t(x.layer[l].frames) * 2) || std::memcmp(x.layer[l].r, y.layer[l].r, size_t(x.layer[l].frames) * 2)))) return false;
+        }
+        return true;
+    };
+    Rng r; r.s = 4242;
+    Blocks b; double most = 0, slow = 0;
+    for (int i = 0; i < 40; i++) {
+        Choice c;
+        if (i == 0) c = all(0); else { for (int p = 0; p < PARTS; p++) c[size_t(p)] = b[size_t(p)]->from; c[size_t(r.uni() * PARTS)] = int(r.uni() * kKits); }
+        if (i % 7 == 3) for (int& p : c) p = int(r.uni() * kKits);
+        const Blocks was = b;
+        auto t = Clock::now();
+        check(swapBlocks(".", c, no, b), "a swap");
+        if (i % 7 != 3 && i) slow = std::max(slow, std::chrono::duration<double>(Clock::now() - t).count());
+        for (int p = 0; p < PARTS; p++) if (was[size_t(p)] && was[size_t(p)]->from == c[size_t(p)]) check(was[size_t(p)] == b[size_t(p)], "a part that stays is shared");
+        std::unique_ptr<Kit> kit(makeKit(b));
+        check(kit && kit->key == keyOf(c), "its key");
+        for (int a = 0; a < ARTS; a++) check(same(*kit, *pure[c[size_t(partOf[a])]], a), std::string(ANAME[a]) + " is the one of its kit");
+        most = std::max(most, megabytes(*kit));
+    }
+    double worst = 0;
+    for (int p = 0; p < PARTS; p++) { double m = 0; for (auto& k : pure) { double s = 0; for (auto& h : k->hits) if (partOf[h.art] == p) for (auto& y : h.layer) s += double(y.frames) * (y.l == y.r ? 1 : 2) * 2 / 1e6; m = std::max(m, s); } worst += m; }
+    std::printf("swap: 40 mixes, the largest %.1f MB (the largest possible %.1f MB), one part read in at most %.2f s\n", most, worst, slow);
+    check(worst < 90, "a mix is no larger than a kit");
+    // through the plugin: Kit moves what follows it, and only that
+    bare(0); setp(kfromsnare, 3); setp(kkit, 1); check(waitKit(), "the mix arrives");
+    Choice c = all(1); c[PT_SNARE] = 2; check(plugin->kitLoaded() == keyOf(c), "As Kit follows Kit, a swapped part does not");
+    // the struck picture is the part's own
+    run(2.1); hit(SNARE, 0.8f); hit(KICK, 0.8f); block(64); block(64);
+    check(plugin->getInt(klsnare) == 5 && plugin->getInt(klkick) == 3, "a struck drum shows its own finish");
+    // an older project, and an older program, over an instance that is set to something new
+    setp(kdrunk, 80); setp(klates, 60);
+    std::vector<uint8_t> old = plugin->internalSaveState(); old[8] = uint8_t(kMore);
+    plugin->before(effSetChunk, VstIntPtr(old.size()), old.data());
+    for (int j = kMore; j < Count; j++) check(plugin->get(j) == plugin->param(j).def, "an older project starts the new knobs where 0.1.0 was");
+    setp(kdrunk, 80); setp(kfromkick, 2); plugin->choose(3);
+    for (int j = kMore; j < Count; j++) check(plugin->get(j) == plugin->param(j).def, "so does an older program");
+}
+
+// when hits land: exactly on time with everything off, exactly late, by chance, and never out of order
+static unsigned total();
+static void late() {
+    fresh(0);
+    Engine& e = plugin->hands();
+    auto land = [&](int note, int offset) {                          // samples from the pad to the hit
+        const int piece = pieceOf[note == 36 ? KICK : note == 38 ? SNARE : HAT_SHUT];
+        const unsigned was = e.struck[piece]; int at = 0;
+        E ev = E::noteOn(0, note, 100); ev.sampleOffset = offset;
+        block(64, {ev});
+        if (e.struck[piece] != was) return 0;
+        const int64_t due = e.waiting ? e.later[e.waiting - 1].at : -1, now = e.now;
+        while (e.struck[piece] == was && at < 40000) { block(1); at++; }
+        check(e.now - 1 == due || e.now == due, "a late hit plays on its own sample");
+        return int(due - (now - 64 + offset));
+    };
+    bare(0);
+    for (int i = 0; i < 20; i++) check(land(36, i) == 0 && e.waiting == 0, "all off: at once");
+    setp(klatek, 50); check(land(36, 10) == 2205, "kick 50 ms late"); check(land(38, 10) == 0, "the snare is not");
+    setp(klatek, 0); setp(kdrunk, 100);
+    double sum = 0; int most = 0, n = 300;
+    for (int i = 0; i < n; i++) { const int d = land(38, 5); sum += d; most = std::max(most, d); check(d >= 0 && d <= int(0.0851 * rate), "drunk stays within its reach"); }
+    std::printf("late: drunk 100: %.1f ms on average, at most %.1f ms\n", sum / n * 1000 / rate, most * 1000 / rate);
+    check(sum / n > 0.02 * rate && most > 0.07 * rate, "drunk is drunk");
+    setp(kdrunk, 0); setp(ksway, 100); plugin->reset(); block(64);
+    int lo = 1 << 30, hi = 0; for (int i = 0; i < 100; i++) { const int d = land(36, 0); lo = std::min(lo, d); hi = std::max(hi, d); run(0.1); }
+    std::printf("late: sway 100: %.1f to %.1f ms\n", lo * 1000.0 / rate, hi * 1000.0 / rate);
+    check(lo >= 0 && lo < 0.015 * rate && hi > 0.045 * rate && hi <= 0.0601 * rate, "sway goes there and back");
+    // an open hat and the closed one right after it stay in that order
+    setp(ksway, 0); setp(kdrunk, 100); bool order = true;
+    for (int i = 0; i < 100; i++) { e.last[HAT_OPEN] = e.last[HAT_SHUT] = -1; block(64, {E::noteOn(0, 46, 100)}); block(64, {E::noteOn(0, 42, 100)}); while (e.waiting) { block(16); if (e.last[HAT_SHUT] >= 0 && e.last[HAT_OPEN] < 0) order = false; } }
+    check(order, "the hat keeps its order");
+    // more hits than the list holds: none is lost, and a stop forgets them
+    unsigned was = total(); setp(klatek, 120); setp(kdrunk, 0); for (int i = 0; i < 100; i++) block(2, {E::noteOn(0, 36, 90)}); run(0.3); check(total() == was + 100, "no hit is lost");
+    block(64, {E::noteOn(0, 36, 90)}); E off; off.size = 3; off.data[0] = 0xB0; off.data[1] = 120; off.data[2] = 0; was = total(); block(64, {off}); run(0.3); check(total() == was, "sound off forgets what was coming");
 }
 
 static void sounds(int kit) {
@@ -230,6 +321,42 @@ static void touch() {
     check(total() == c, "a load is not a touch");
 }
 
+// the PADS page: a sound waits, the next hit gives it that pad and swaps; it lasts over programs, state and a new instance
+static void remap() {
+#if defined(_WIN32)
+    _putenv_s("MPC_PLUGIN_FOLDER", ".");
+#else
+    setenv("MPC_PLUGIN_FOLDER", ".", 1);
+#endif
+    std::remove("./pads.dat");
+    bare(0);
+    auto pad = [&](int art) { return int(std::floor(plugin->get(kpad0 + art) + 0.5f)); };
+    auto sounds = [&](int note, int art) { auto& e = plugin->hands(); for (auto& l : e.last) l = -1; block(128, {E::noteOn(0, note, 100)}); block(128); return e.last[art] >= 0; };
+    block(128);
+    check(pad(KICK) == 36 && pad(SNARE) == 38, "the read-outs start as built");
+    setp(klearn, float(KICK + 1)); block(128); block(128, {E::noteOn(0, 38, 100)}); block(128);
+    check(int(plugin->get(klearn) + 0.5f) == 0, "learning ends on the hit");
+    check(pad(KICK) == 38 && pad(SNARE) == 36, "kick and snare swapped on the screen");
+    check(sounds(38, KICK) && sounds(36, SNARE), "and in the sound");
+    plugin->choose(3); block(128); check(waitKit(), "kit"); check(pad(KICK) == 38 && sounds(38, KICK), "a program keeps the pads");
+    bare(0); block(128); check(pad(KICK) == 38, "and so does the next one");
+    // a pad from the far end, then back again
+    setp(klearn, float(CHINA + 1)); block(128); block(128, {E::noteOn(0, 29, 100)}); block(128);
+    check(pad(CHINA) == 29 && sounds(29, CHINA), "a low pad");
+    // (the whole project chunk, as the host saves it)
+    std::vector<uint8_t> state = plugin->internalSaveState();
+    setp(klearn, float(ARTS + 1)); block(128); block(128);
+    check(pad(KICK) == 36 && pad(CHINA) == 52 && sounds(36, KICK), "Reset All");
+    plugin->before(effSetChunk, VstIntPtr(state.size()), state.data()); plugin->internalLoadState(state.data(), state.size()); plugin->reset(); block(128); check(waitKit(), "kit"); block(128);
+    check(pad(KICK) == 38 && pad(CHINA) == 29, "a project brings its pads back");
+    setp(klearn, float(RIDE + 1)); run(10.5);
+    check(int(plugin->get(klearn) + 0.5f) == 0, "a forgotten wait ends");
+    setp(klearn, float(KICK + 1)); block(128); block(128, {E::noteOn(0, 37, 100)}); run(0.3);
+    delete plugin; plugin = nullptr; fresh(0); block(128);
+    check(pad(KICK) == 37, "a new Drumz starts with the player's pads");
+    std::remove("./pads.dat");
+}
+
 static void pads() {
     fresh(0);
     const float* p = nullptr; (void)p;
@@ -301,18 +428,20 @@ static void knobs(int part) {
         bare(0); setp(krev, 20); setp(ksquash, 15); setp(ktape, id == kwow || id == khiss || id == khcut ? 60.0f : 0.0f);
         if (id == kckick || id == ktlevel || id == ktedge) setp(kSound, 0);
         if (id >= 0) setp(id, v);
+        check(waitKit(), "the kit arrives");
         plugin->reset(); block(64); run(0.1);
+        plugin->hands().tipsy.s = 99;
         plugin->hands().rng.s = 12345; plugin->effects().rng.s = 777;
         record = true; tape.clear();
-        for (int n : {36, 38, 46, 42, 48, 45, 41, 49, 51, 36, 38, 38}) { block(128, {E::noteOn(0, n, 70)}); run(0.10); }
+        for (int n : {36, 38, 46, 42, 48, 45, 41, 49, 51, 37, 38, 52}) { block(128, {E::noteOn(0, n, 70)}); run(0.10); }
         if (id == kckick || id == ktlevel || id == ktedge) { put(P_CRASHL, 262, 150, false); run(0.05); lift(P_CRASHL, false); run(0.2); }
         if (id == kgrab) { E a; a.size = 3; a.data[0] = 0xA0; a.data[1] = 49; a.data[2] = 120; block(128, {a}); }
         run(0.4); record = false;
         return tape;
     };
     double base = 0;
-    for (int id = part; id < kSound; id += 4) {
-        if (id == kkit) continue;
+    for (int id = part; id < Count; id += 4) {
+        if (id == kkit || (id >= kSound && id < kMore) || id >= klearn) continue;       // (PADS: see remap)
         const auto& d = plugin ? plugin->param(id) : (fresh(0), plugin->param(id));
         const float lo = d.min, hi = d.max, def = d.def;
         const auto a = shot(id, def);
@@ -353,7 +482,8 @@ static void stress() {
         for (int i = 0; i < kBlocks; i++) {
             if (r.uni() < 0.02f) setp(int(r.uni() * kSound), 0), plugin->setNormalised(int(r.uni() * kSound), r.uni());
             if (r.uni() < kSwap) setp(kkit, float(int(r.uni() * 4)));
-            if (r.uni() < 0.003f) plugin->setProgram(int(r.uni() * 28));
+            if (r.uni() < kSwap) plugin->setNormalised(kMore + int(r.uni() * (klearn - kMore)), r.uni());          // (PADS: see remap)
+            if (r.uni() < 0.003f) plugin->choose(int(r.uni() * float(plugin->numPrograms())));
             if (r.uni() < 0.1f) plugin->setNormalised(kSound + int(r.uni() * 22), r.uni() < 0.4f ? 0.0f : r.uni());
             const int n = 1 + int(r.uni() * 511);
             if (r.uni() < 0.4f) block(n, {E::noteOn(0, int(r.uni() * 127), 1 + int(r.uni() * 126)), E::noteOn(0, 36 + int(r.uni() * 16), 1 + int(r.uni() * 126))}); else block(n);
@@ -380,10 +510,13 @@ int main(int c, char** v) {
     const std::string w = c > 1 ? v[1] : "kits";
     const bool save = c > 2 && std::string(v[2]) == "--wav";
     if (w == "kits") kits();
+    else if (w == "swap") swap();
+    else if (w == "late") late();
     else if (w.rfind("sounds", 0) == 0) sounds(w.back() - '0');
     else if (w.rfind("spectra", 0) == 0) spectra(w.back() - '0');
     else if (w == "touch") touch();
     else if (w == "pads") pads();
+    else if (w == "remap") remap();
     else if (w.rfind("knobs", 0) == 0) knobs(w.back() - '0');
     else if (w.rfind("bank", 0) == 0) bank(w.back() - '0', save);
     else if (w == "stress") stress();
